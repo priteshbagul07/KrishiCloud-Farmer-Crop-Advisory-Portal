@@ -1,0 +1,347 @@
+# KrishiCloud — Complete Setup Guide
+# Name: Pritesh Bagul (123B1D038)
+
+================================================================
+PART 1: RUN ON YOUR MAC (LOCAL DEVELOPMENT)
+================================================================
+
+STEP 1 — Install required tools
+--------------------------------
+Open Terminal and install these if not already installed:
+
+1. Install Homebrew (Mac package manager):
+   /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+
+2. Install Node.js (v18 or above):
+   brew install node
+
+3. Install MySQL:
+   brew install mysql
+   brew services start mysql
+   mysql_secure_installation   ← follow prompts, set a password
+
+4. Verify installations:
+   node -v       (should show v18+)
+   npm -v        (should show 9+)
+   mysql -u root -p   (enter your password)
+
+
+STEP 2 — Set up MySQL database
+--------------------------------
+In MySQL terminal, run:
+
+   CREATE DATABASE krishicloud;
+   EXIT;
+
+Then in your Terminal from the project folder:
+   cd krishicloud/backend
+   mysql -u root -p krishicloud < schema.sql
+
+
+STEP 3 — Set up backend
+--------------------------------
+   cd krishicloud/backend
+   npm install
+
+Create .env file (copy from .env.example):
+   cp .env.example .env
+
+Edit .env in VS Code:
+   DB_HOST=localhost
+   DB_USER=root
+   DB_PASSWORD=YOUR_MYSQL_PASSWORD   ← change this!
+   JWT_SECRET=any_long_random_string
+
+For local development, you can leave AWS keys blank for now —
+S3 and SNS will only be needed when deploying to AWS.
+
+
+STEP 4 — Set up frontend
+--------------------------------
+   cd krishicloud/frontend
+   npm install
+
+
+STEP 5 — Run the project locally
+--------------------------------
+Open TWO terminal windows in VS Code (Terminal > New Terminal):
+
+Terminal 1 — Backend:
+   cd krishicloud/backend
+   npm run dev
+
+Terminal 2 — Frontend:
+   cd krishicloud/frontend
+   npm run dev
+
+Now open browser: http://localhost:5173
+
+Login with:
+   Email: admin@krishicloud.com
+   Password: password
+
+
+================================================================
+PART 2: AWS SETUP (DEPLOYMENT)
+================================================================
+
+------- A. CREATE AWS ACCOUNT -------
+Go to https://aws.amazon.com and create a free tier account.
+Use region: ap-south-1 (Mumbai) — closest to India.
+
+
+------- B. CREATE S3 BUCKET -------
+1. Go to AWS Console > S3 > Create Bucket
+2. Bucket name: krishicloud-photos
+3. Region: ap-south-1
+4. Uncheck "Block all public access" → Keep CHECKED (keep private)
+5. Click Create bucket
+
+6. Go to bucket > Permissions > CORS → paste this:
+[
+  {
+    "AllowedHeaders": ["*"],
+    "AllowedMethods": ["GET","PUT","POST"],
+    "AllowedOrigins": ["*"],
+    "ExposeHeaders": []
+  }
+]
+
+
+------- C. CREATE RDS MYSQL -------
+1. AWS Console > RDS > Create Database
+2. Standard Create > MySQL > Free tier
+3. DB instance: db.t3.micro
+4. DB name: krishicloud
+5. Username: admin    Password: YourPassword123
+6. VPC: Default VPC
+7. Public access: YES (for simplicity, for demo)
+8. Create database (takes ~5 minutes)
+
+9. After creation, note the Endpoint (e.g. krishicloud.xxxx.ap-south-1.rds.amazonaws.com)
+10. Go to RDS > Security Group > Add Inbound Rule:
+    Type: MySQL/Aurora, Port: 3306, Source: 0.0.0.0/0 (for demo)
+
+11. Run schema.sql on RDS:
+    mysql -h YOUR_RDS_ENDPOINT -u admin -p krishicloud < schema.sql
+
+
+------- D. CREATE IAM USER -------
+1. AWS Console > IAM > Users > Add User
+2. Name: krishicloud-app
+3. Access type: Programmatic access
+4. Attach policies:
+   - AmazonS3FullAccess
+   - AmazonSNSFullAccess
+   - TranslateFullAccess
+5. Create user → Download credentials CSV (SAVE THIS!)
+6. Note: Access Key ID and Secret Access Key
+
+
+------- E. CREATE SNS TOPIC (for SMS alerts) -------
+1. AWS Console > SNS > Topics > Create Topic
+2. Type: Standard
+3. Name: KrishiAlerts
+4. Create topic
+5. Note the ARN (e.g. arn:aws:sns:ap-south-1:123456:KrishiAlerts)
+
+NOTE: For SMS in India, you need to use SNS Sandbox mode.
+Go to SNS > Text messaging > Sandbox > Add phone numbers to test.
+
+
+------- F. LAUNCH EC2 INSTANCE -------
+1. AWS Console > EC2 > Launch Instance
+2. Name: KrishiCloud-Server
+3. AMI: Ubuntu Server 22.04 LTS (Free tier eligible)
+4. Instance type: t2.micro (free tier)
+5. Key pair: Create new → krishicloud-key → Download .pem file
+6. Security group: Allow SSH (22), HTTP (80), HTTPS (443), Custom TCP 5000
+7. Launch instance
+
+8. Connect to EC2:
+   chmod 400 krishicloud-key.pem
+   ssh -i krishicloud-key.pem ubuntu@YOUR_EC2_PUBLIC_IP
+
+9. On EC2, install Node.js:
+   curl -fsSL https://deb.nodesource.com/setup_18.x | sudo -E bash -
+   sudo apt-get install -y nodejs
+   node -v
+
+10. Install PM2 (keeps app running):
+    sudo npm install -g pm2
+
+
+------- G. DEPLOY BACKEND TO EC2 -------
+From your Mac, upload backend files:
+   scp -i krishicloud-key.pem -r krishicloud/backend ubuntu@YOUR_EC2_IP:~/
+
+On EC2:
+   cd ~/backend
+   npm install
+   nano .env    ← fill in your actual values:
+
+   PORT=5000
+   NODE_ENV=production
+   JWT_SECRET=your_secret
+   DB_HOST=YOUR_RDS_ENDPOINT
+   DB_USER=admin
+   DB_PASSWORD=YourPassword123
+   DB_NAME=krishicloud
+   AWS_REGION=ap-south-1
+   AWS_ACCESS_KEY_ID=FROM_IAM_CSV
+   AWS_SECRET_ACCESS_KEY=FROM_IAM_CSV
+   S3_BUCKET_NAME=krishicloud-photos
+   SNS_TOPIC_ARN=YOUR_SNS_ARN
+
+Start with PM2:
+   pm2 start server.js --name krishicloud
+   pm2 save
+   pm2 startup
+
+Backend is now live at: http://YOUR_EC2_IP:5000/api/health
+
+
+------- H. DEPLOY FRONTEND TO S3 -------
+On your Mac:
+   cd krishicloud/frontend
+   
+Create .env.production file:
+   VITE_API_URL=http://YOUR_EC2_IP:5000/api
+
+Build:
+   npm run build
+
+Upload dist/ folder to S3:
+   1. AWS Console > S3 > krishicloud-photos (or create new bucket: krishicloud-frontend)
+   2. Enable Static Website Hosting
+   3. Upload all files from dist/ folder
+   4. Set bucket policy for public read
+
+OR use AWS CLI:
+   aws s3 sync dist/ s3://krishicloud-frontend --acl public-read
+
+
+------- I. SET UP APPLICATION LOAD BALANCER -------
+1. EC2 > Load Balancers > Create Load Balancer
+2. Application Load Balancer
+3. Scheme: Internet-facing
+4. Listeners: HTTP port 80
+5. Target Group: Register your EC2 instance
+6. Health check path: /api/health
+7. Create
+
+
+------- J. SET UP AUTO SCALING -------
+1. EC2 > Auto Scaling Groups > Create
+2. Launch template: Use your EC2 AMI
+3. Min: 1, Desired: 1, Max: 3
+4. Scaling policy: Target tracking > CPU > 70%
+
+
+------- K. CLOUDWATCH MONITORING -------
+1. CloudWatch > Alarms > Create Alarm
+2. Metric: EC2 > CPUUtilization
+3. Condition: Greater than 80%
+4. Action: Send notification to email
+
+
+================================================================
+PART 3: VS CODE SETUP TIPS
+================================================================
+
+Recommended VS Code Extensions:
+- ES7+ React/Redux/React-Native snippets
+- Prettier - Code formatter
+- ESLint
+- MySQL (by cweijan) — to view your DB in VS Code
+- Thunder Client — to test API endpoints
+- GitLens
+
+Open project in VS Code:
+   code krishicloud/
+
+To open integrated terminals:
+   Ctrl+` (backtick) — opens terminal
+   Split terminal for frontend + backend simultaneously
+
+
+================================================================
+PART 4: TESTING API WITH THUNDER CLIENT
+================================================================
+
+Install Thunder Client extension in VS Code.
+
+Test endpoints:
+
+1. Register:
+   POST http://localhost:5000/api/auth/register
+   Body (JSON):
+   {
+     "name": "Test Farmer",
+     "email": "farmer@test.com",
+     "phone": "9876543210",
+     "password": "test123",
+     "role": "farmer",
+     "language": "hi"
+   }
+
+2. Login:
+   POST http://localhost:5000/api/auth/login
+   Body: { "email": "farmer@test.com", "password": "test123" }
+   → Copy the "token" from response
+
+3. Get issues (add Authorization header):
+   GET http://localhost:5000/api/issues
+   Header: Authorization: Bearer YOUR_TOKEN_HERE
+
+4. Admin stats:
+   GET http://localhost:5000/api/admin/stats
+   Header: Authorization: Bearer ADMIN_TOKEN
+
+
+================================================================
+PROJECT FOLDER STRUCTURE (FINAL)
+================================================================
+
+krishicloud/
+├── backend/
+│   ├── config/
+│   │   ├── db.js          ← MySQL connection
+│   │   ├── s3.js          ← S3 upload/presign
+│   │   └── sns.js         ← SNS SMS alerts
+│   ├── middleware/
+│   │   ├── authMiddleware.js   ← JWT verify
+│   │   └── uploadMiddleware.js ← Multer file upload
+│   ├── routes/
+│   │   ├── auth.js        ← /api/auth/*
+│   │   ├── issues.js      ← /api/issues/*
+│   │   ├── advisory.js    ← /api/advisory/*
+│   │   └── admin.js       ← /api/admin/*
+│   ├── lambda/
+│   │   └── notifyFarmer.js ← AWS Lambda function
+│   ├── schema.sql         ← Database setup
+│   ├── server.js          ← Main entry point
+│   ├── .env.example       ← Environment template
+│   └── package.json
+│
+└── frontend/
+    ├── src/
+    │   ├── api/
+    │   │   └── axios.js        ← API client
+    │   ├── components/
+    │   │   ├── Navbar.jsx
+    │   │   └── IssueCard.jsx
+    │   ├── pages/
+    │   │   ├── Login.jsx
+    │   │   ├── Register.jsx
+    │   │   ├── FarmerDashboard.jsx
+    │   │   ├── ExpertDashboard.jsx
+    │   │   ├── AdminPanel.jsx
+    │   │   ├── PostIssue.jsx
+    │   │   └── IssueDetail.jsx
+    │   ├── App.jsx
+    │   ├── main.jsx
+    │   └── index.css
+    ├── index.html
+    ├── vite.config.js
+    └── package.json

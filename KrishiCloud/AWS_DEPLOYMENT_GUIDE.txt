@@ -1,0 +1,235 @@
+========================================================
+  KrishiCloud — Complete AWS Deployment Guide
+  Name: Pritesh Bagul (123B1D038)
+  Subject: Cloud Computing (T.Y. B.Tech CE)
+========================================================
+
+ARCHITECTURE OVERVIEW
+─────────────────────
+Internet → EC2 (Nginx :80)
+              ├── /api/* → Node.js (PM2, port 5000)
+              │       ├── AWS RDS MySQL   (Database)
+              │       ├── AWS S3          (Crop photo storage)
+              │       ├── AWS SNS         (SMS to farmer)
+              │       └── AWS Translate   (Hindi/Marathi reply)
+              └── /*    → React dist/    (Static frontend)
+
+IAM Role on EC2 → grants S3 + SNS + Translate permissions (no hardcoded keys)
+
+────────────────────────────────────────────────────────
+STEP 1 — AWS RDS (Cloud Database)
+────────────────────────────────────────────────────────
+1. Go to AWS Console → RDS → Create Database
+2. Engine: MySQL 8.0
+   Template: Free Tier
+3. Settings:
+     DB Identifier : krishicloud-db
+     Master Username: admin
+     Password       : (strong password — SAVE THIS)
+4. Instance: db.t3.micro
+5. Storage: 20 GB gp2
+6. Connectivity:
+     VPC: default
+     Public access: NO (only EC2 can connect)
+7. Additional config → Initial DB name: krishicloud
+8. Create → wait 5 mins → copy the ENDPOINT
+   Example: krishicloud-db.xxxxxx.ap-south-1.rds.amazonaws.com
+
+Paste this endpoint into backend/.env as DB_HOST
+
+────────────────────────────────────────────────────────
+STEP 2 — AWS S3 Bucket (Photo Storage)
+────────────────────────────────────────────────────────
+1. S3 → Create bucket
+2. Name: krishicloud-photos-[YOUR_ACCOUNT_ID]
+   Region: ap-south-1
+3. Block ALL public access: ON (we use presigned URLs)
+4. Create bucket
+
+Paste bucket name into backend/.env as S3_BUCKET_NAME
+
+────────────────────────────────────────────────────────
+STEP 3 — AWS SNS Topic (SMS Notifications)
+────────────────────────────────────────────────────────
+1. SNS → Topics → Create topic
+2. Type: Standard
+   Name: KrishiAlerts
+3. Create topic → copy the ARN
+   Example: arn:aws:sns:ap-south-1:123456789:KrishiAlerts
+
+Paste ARN into backend/.env as SNS_TOPIC_ARN
+
+To test SMS (before deploying):
+  SNS → Text messaging (SMS) → Send test message
+  Phone: +91XXXXXXXXXX, Message: "KrishiCloud test"
+
+────────────────────────────────────────────────────────
+STEP 4 — IAM Role for EC2 (Security — no hardcoded keys)
+────────────────────────────────────────────────────────
+1. IAM → Roles → Create role
+2. Trusted entity: AWS service → EC2
+3. Attach these policies:
+     ✅ AmazonS3FullAccess
+     ✅ AmazonSNSFullAccess
+     ✅ TranslateFullAccess
+4. Name: KrishiCloudEC2Role
+5. Create role
+
+This role will be attached to EC2 so Node.js can
+access S3/SNS/Translate WITHOUT any access keys in .env
+
+────────────────────────────────────────────────────────
+STEP 5 — AWS EC2 Instance (App Server)
+────────────────────────────────────────────────────────
+1. EC2 → Launch Instance
+2. Name: krishicloud-server
+   AMI: Amazon Linux 2023 (Free tier eligible)
+   Instance type: t2.micro
+3. Key pair: Create new → download krishicloud-key.pem
+   (Save this .pem file safely — you cannot re-download it)
+4. Security group — add inbound rules:
+     Port 22   (SSH)   — Source: My IP
+     Port 80   (HTTP)  — Source: Anywhere (0.0.0.0/0)
+     Port 5000 (API)   — Source: Anywhere (for testing only)
+5. Advanced details → IAM Instance Profile → KrishiCloudEC2Role
+6. Launch instance
+7. Note the PUBLIC IP ADDRESS
+
+RDS Security Group fix:
+  Go to RDS → your DB → VPC Security Group
+  Add inbound rule: MySQL/Aurora port 3306 → Source: EC2 security group
+
+────────────────────────────────────────────────────────
+STEP 6 — Upload Project from Mac to EC2
+────────────────────────────────────────────────────────
+Open Terminal on Mac:
+
+  # Fix key permissions
+  chmod 400 ~/Downloads/krishicloud-key.pem
+
+  # Upload project (run from parent folder of krishicloud/)
+  scp -i ~/Downloads/krishicloud-key.pem -r ./krishicloud \
+      ec2-user@YOUR_EC2_IP:/home/ec2-user/
+
+  # SSH into EC2
+  ssh -i ~/Downloads/krishicloud-key.pem ec2-user@YOUR_EC2_IP
+
+────────────────────────────────────────────────────────
+STEP 7 — EC2 Server Setup (run after SSH)
+────────────────────────────────────────────────────────
+Run the setup script:
+  bash /home/ec2-user/krishicloud/scripts/ec2_setup.sh
+
+Or manually:
+
+  # Install Node.js 18
+  curl -fsSL https://rpm.nodesource.com/setup_18.x | sudo bash -
+  sudo yum install -y nodejs git nginx
+  sudo npm install -g pm2
+
+────────────────────────────────────────────────────────
+STEP 8 — Configure & Start Backend
+────────────────────────────────────────────────────────
+  cd /home/ec2-user/krishicloud/backend
+
+  # Copy and edit .env
+  cp .env.example .env
+  nano .env
+
+  Fill in these values:
+    DB_HOST     = your RDS endpoint (Step 1)
+    DB_PASSWORD = your RDS password
+    S3_BUCKET_NAME = your S3 bucket name (Step 2)
+    SNS_TOPIC_ARN  = your SNS ARN (Step 3)
+    JWT_SECRET  = any long random string (e.g. openssl rand -hex 32)
+    AWS_REGION  = ap-south-1
+    NODE_ENV    = production
+    FRONTEND_URL = http://YOUR_EC2_IP
+
+  # Install dependencies
+  npm install
+
+  # Run schema on RDS
+  mysql -h YOUR_RDS_ENDPOINT -u admin -p krishicloud < schema.sql
+  (enter your RDS password when prompted)
+
+  # Start with PM2
+  pm2 start ecosystem.config.js
+  pm2 save
+  pm2 startup   # copy-paste the command it gives you and run it
+
+  # Verify backend is running
+  curl http://localhost:5000/api/health
+
+────────────────────────────────────────────────────────
+STEP 9 — Build & Deploy Frontend
+────────────────────────────────────────────────────────
+  cd /home/ec2-user/krishicloud/frontend
+
+  npm install
+  npm run build   # creates dist/ folder (uses .env.production → VITE_API_URL=/api)
+
+────────────────────────────────────────────────────────
+STEP 10 — Configure Nginx
+────────────────────────────────────────────────────────
+  # Edit the nginx config — replace YOUR_EC2_PUBLIC_IP
+  nano /home/ec2-user/krishicloud/nginx/krishicloud.conf
+
+  # Copy to nginx
+  sudo cp /home/ec2-user/krishicloud/nginx/krishicloud.conf \
+          /etc/nginx/conf.d/krishicloud.conf
+
+  # Test config
+  sudo nginx -t
+
+  # Start nginx
+  sudo systemctl enable nginx
+  sudo systemctl start nginx
+
+────────────────────────────────────────────────────────
+STEP 11 — Access Your Live App
+────────────────────────────────────────────────────────
+  Open in browser: http://YOUR_EC2_PUBLIC_IP
+
+  Login with:
+    Email: admin@krishicloud.com
+    Password: password
+
+  Test flow:
+    1. Register a Farmer account
+    2. Login as Farmer → Post a crop issue (upload a photo)
+    3. Register an Expert account
+    4. Login as Expert → View issues → Post advisory reply
+    5. Farmer gets SMS on phone via AWS SNS ✅
+    6. Reply auto-translated to farmer's language via AWS Translate ✅
+    7. Photo stored in AWS S3 ✅
+    8. All data in AWS RDS MySQL ✅
+
+────────────────────────────────────────────────────────
+USEFUL PM2 COMMANDS
+────────────────────────────────────────────────────────
+  pm2 status              → check if app is running
+  pm2 logs                → view live logs
+  pm2 restart all         → restart after code changes
+  pm2 stop all            → stop the app
+  pm2 monit               → live dashboard
+
+────────────────────────────────────────────────────────
+RUBRIC COVERAGE MAP
+────────────────────────────────────────────────────────
+FA1 - Problem Understanding        → Farmer crop advisory, rural connectivity
+FA1 - Cloud Model                  → Public Cloud (IaaS + SaaS)
+FA1 - Architecture & Services      → EC2 + RDS + S3 + SNS + IAM + Translate
+FA1 - Presentation                 → Working demo with live SMS notification
+
+FA2 - Database Design              → RDS MySQL, 4 tables, foreign keys, seed data
+FA2 - Security                     → IAM Role, JWT auth, bcrypt, CORS, helmet, rate limiting
+FA2 - Scalability & HA             → PM2 cluster mode (2 instances), Nginx load balancing
+FA2 - Risk Analysis                → RDS automated backups, EC2 auto-recovery
+FA2 - Integration                  → S3 presigned URLs, SNS SMS, AWS Translate
+
+Lab Mini Project - EC2             → App hosted, Nginx serving frontend + proxying API
+Lab Mini Project - S3/RDS          → Photos in S3, all data in RDS
+Lab Mini Project - IAM             → Role attached to EC2, no hardcoded keys
+Lab Mini Project - Scalability/HA  → PM2 cluster, rate limiting, health endpoint
+Lab Mini Project - Demo            → Full working app: register → post issue → advisory → SMS

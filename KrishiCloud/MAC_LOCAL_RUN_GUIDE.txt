@@ -1,0 +1,92 @@
+========================================================
+  KrishiCloud — Run on Mac (Local Development)
+  Name: Pritesh Bagul (123B1D038)
+========================================================
+
+PREREQUISITES (install once)
+─────────────────────────────
+  brew install node mysql
+  brew services start mysql
+  mysql_secure_installation   (set a root password)
+
+You also need VS Code installed (already done).
+
+────────────────────────────────────────────────────────
+STEP 1 — Setup Local MySQL Database
+────────────────────────────────────────────────────────
+  mysql -u root -p
+  (enter your MySQL root password)
+
+  Inside MySQL shell:
+    CREATE DATABASE krishicloud;
+    EXIT;
+
+  Then run the schema:
+  mysql -u root -p krishicloud < backend/schema.sql
+
+────────────────────────────────────────────────────────
+STEP 2 — Configure Backend .env for Local
+────────────────────────────────────────────────────────
+  cd backend
+  cp .env.example .env
+
+  Open .env in VS Code and change:
+    NODE_ENV    = development
+    DB_HOST     = localhost
+    DB_USER     = root
+    DB_PASSWORD = your_mysql_root_password
+    DB_NAME     = krishicloud
+    JWT_SECRET  = any_long_string_here
+
+  For AWS features (S3, SNS, Translate) locally:
+    Fill in AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY
+    from your AWS IAM user credentials.
+    (S3 and SNS only work with real AWS credentials)
+
+────────────────────────────────────────────────────────
+STEP 3 — Start Backend
+────────────────────────────────────────────────────────
+  cd backend
+  npm install
+  npm run dev
+
+  You should see:
+    ✅ Connected to AWS RDS: localhost
+    ✅ KrishiCloud API running on port 5000 [development]
+
+────────────────────────────────────────────────────────
+STEP 4 — Start Frontend (new terminal tab)
+────────────────────────────────────────────────────────
+  cd frontend
+  npm install
+  npm run dev
+
+  Open: http://localhost:5173
+
+────────────────────────────────────────────────────────
+LOGIN CREDENTIALS
+────────────────────────────────────────────────────────
+  Admin : admin@krishicloud.com / password
+  Farmer: Register at /register (select role: Farmer)
+  Expert: Register at /register (select role: Expert)
+
+────────────────────────────────────────────────────────
+VS CODE TIPS
+────────────────────────────────────────────────────────
+  Open the project in VS Code:
+    code .   (from the krishicloud folder)
+
+  Recommended extensions:
+    - ESLint
+    - Prettier
+    - Thunder Client (test API endpoints)
+    - GitLens
+
+  Open two integrated terminals (Ctrl+`):
+    Terminal 1 → cd backend && npm run dev
+    Terminal 2 → cd frontend && npm run dev
+
+NOTE: Photo uploads and SMS notifications require
+real AWS credentials in .env. Without them, the app
+still works — just skip photo upload and SMS testing
+until you deploy to EC2.

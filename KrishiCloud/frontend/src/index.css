@@ -1,0 +1,92 @@
+/* Name: Pritesh Bagul (123B1D038) */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --green:    #3B6D11;
+  --green-lt: #EAF3DE;
+  --green-md: #639922;
+  --amber:    #BA7517;
+  --amber-lt: #FAEEDA;
+  --red:      #A32D2D;
+  --red-lt:   #FCEBEB;
+  --gray:     #5F5E5A;
+  --gray-lt:  #F1EFE8;
+  --white:    #ffffff;
+  --border:   #e2e2de;
+  --text:     #1a1a18;
+  --text-muted: #6b6b66;
+  --radius:   10px;
+  --shadow:   0 1px 4px rgba(0,0,0,0.08);
+}
+
+body {
+  font-family: 'Inter', sans-serif;
+  background: #f7f7f3;
+  color: var(--text);
+  min-height: 100vh;
+}
+
+a { color: inherit; text-decoration: none; }
+button { cursor: pointer; font-family: inherit; }
+input, textarea, select {
+  font-family: inherit;
+  font-size: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 10px 14px;
+  width: 100%;
+  outline: none;
+  transition: border-color .15s;
+  background: var(--white);
+}
+input:focus, textarea:focus, select:focus { border-color: var(--green-md); }
+
+.btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  padding: 10px 20px; border-radius: var(--radius);
+  font-size: 14px; font-weight: 500; border: none;
+  transition: opacity .15s, transform .1s;
+}
+.btn:active { transform: scale(0.98); }
+.btn-green  { background: var(--green); color: #fff; }
+.btn-green:hover { opacity: .88; }
+.btn-outline { background: transparent; border: 1px solid var(--border); color: var(--text); }
+.btn-outline:hover { background: var(--gray-lt); }
+.btn-red  { background: var(--red); color: #fff; }
+.btn-red:hover { opacity: .88; }
+
+.card {
+  background: var(--white);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 20px;
+  box-shadow: var(--shadow);
+}
+
+.badge {
+  display: inline-block;
+  font-size: 11px; font-weight: 500;
+  padding: 3px 10px; border-radius: 20px;
+}
+.badge-open     { background: var(--amber-lt); color: var(--amber); }
+.badge-resolved { background: var(--green-lt); color: var(--green); }
+.badge-farmer   { background: var(--green-lt); color: var(--green); }
+.badge-expert   { background: #EEEDFE; color: #3C3489; }
+.badge-admin    { background: var(--red-lt);  color: var(--red); }
+
+.form-group { display: flex; flex-direction: column; gap: 6px; margin-bottom: 16px; }
+.form-group label { font-size: 13px; font-weight: 500; color: var(--text-muted); }
+.error-msg { color: var(--red); font-size: 13px; margin-top: 4px; }
+.success-msg { color: var(--green); font-size: 13px; margin-top: 4px; }
+
+.page-wrapper { max-width: 1100px; margin: 0 auto; padding: 24px 16px; }
+.page-title { font-size: 22px; font-weight: 600; margin-bottom: 20px; }
+.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; }
+
+@media(max-width: 700px) {
+  .grid-2, .grid-3 { grid-template-columns: 1fr; }
+}
+
+.loading { text-align: center; padding: 40px; color: var(--text-muted); font-size: 14px; }
+.empty   { text-align: center; padding: 40px; color: var(--text-muted); font-size: 14px; }
